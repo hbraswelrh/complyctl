@@ -161,6 +161,17 @@
   The fixture correction addresses the unit-test and RPM-check failures
   observed in PR #1019 without weakening digest validation.
   Spec: _(none — test-only fixture correction, `skip_specs: true`)_.
+- Report publication and cleanup inventory now tolerate large reports: report
+  bodies are read with a bounded 64 MiB per-report limit, while the 8 MiB limit
+  continues to bound publication manifests. Reports above the former limit
+  can now establish their evidence links; bounded failures retain only their
+  connected group. Unreadable or over-limit reports whose full membership
+  cannot be established still refuse inventory globally before any deletion.
+  Markdown embedding now negotiates a backtick fence
+  length that does not collide with the embedded EvaluationLog, so provider
+  findings containing the delimiter no longer invalidate the report. The
+  256 MiB aggregate and 10,000-entry caps remain global refusals. Spec:
+  `specs/006-cleanup-coordination-hardening/`.
 - Devcontainer bundle registration now inserts mounted bundles inside the
   `policies:` list via `.devcontainer/scripts/register-bundle-policy.sh`
   instead of before `^targets:`, fixing silent misplacement under
