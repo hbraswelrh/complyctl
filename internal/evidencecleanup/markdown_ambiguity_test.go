@@ -12,7 +12,42 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/complytime/complyctl/internal/reportpublication"
 )
+
+func TestMarkdownMembership_QuotedYAMLExamplesRemainPublishable(t *testing.T) {
+	workspace := t.TempDir()
+	requirePreviewSupport(t, workspace)
+	evaluation := addGroupEvaluation(t, workspace, "opa", "linked", groupOldStart)
+	eval := fixtureEvaluator("policy", "target", filepath.Join(evaluation, "first.json"))
+	logPath, err := eval.Write(t.TempDir(), "json")
+	require.NoError(t, err)
+	log, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+
+	// Both examples use the same fence; each opener must pair with its own closer.
+	firstExample := markdownLogStart + "example: true" + markdownLogEnd
+	secondExample := markdownLogStart + "metadata:\n  name: sample" + markdownLogEnd
+	incomplete := markdownLogStart + "unfinished quoted findings\n"
+	content := []byte(incomplete + "\n" + firstExample + "\n" + secondExample + "\n" +
+		markdownLogStart + string(log) + markdownLogEnd)
+	require.NoError(t, ValidatePublicationReport(reportpublication.FormatMarkdown, content))
+	got, err := extractInventoryMarkdownLog(content)
+	require.NoError(t, err)
+	assert.Equal(t, log, got)
+
+	report := filepath.Join(reportDirectory, "report-examples.md")
+	root, err := os.OpenRoot(workspace)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, root.Close()) })
+	require.NoError(t, root.MkdirAll(reportDirectory, 0o700))
+	require.NoError(t, root.WriteFile(report, content, 0o600))
+	inventory, err := InventoryReports(DiscoveryOptions{Workspace: workspace})
+	require.NoError(t, err)
+	require.Len(t, inventory.Reports, 1)
+	assert.Equal(t, report, inventory.Reports[0].Path)
+}
 
 func TestMarkdownMembership_MultipleCompleteLogsRefuseBeforeMutation(t *testing.T) {
 	for _, fence := range []string{"```", "`````"} {
@@ -42,7 +77,9 @@ func TestMarkdownMembership_MultipleCompleteLogsRefuseBeforeMutation(t *testing.
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, root.Close()) })
 			require.NoError(t, root.MkdirAll(reportDirectory, 0o700))
-			content := strings.Join(sections, "\nfindings between sections\n")
+			quoted := markdownLogPrefix + fence + "yaml\nexample: true\n" +
+				fence + markdownLogSuffix
+			content := strings.Join(sections, "\n"+quoted+"\n")
 			require.NoError(t, root.WriteFile(report, []byte(content), 0o600))
 			before := groupSnapshot(t, workspace)
 
@@ -82,6 +119,22 @@ func TestExtractInventoryMarkdownLog_IncompleteLookalikesRemainAllowed(t *testin
 			got, err := extractInventoryMarkdownLog([]byte(lookalike + "\n" + final))
 			require.NoError(t, err)
 			assert.Equal(t, log, string(got))
+		})
+	}
+}
+
+func TestExtractInventoryMarkdownLog_RefusesUncertainEarlierSections(t *testing.T) {
+	for _, body := range []string{
+		"evaluations: incomplete",
+		"metadata:\n  type: EvaluationLog",
+		"example: [unfinished",
+	} {
+		t.Run(body, func(t *testing.T) {
+			first := markdownLogStart + body + markdownLogEnd
+			final := markdownLogStart + "unchanged: true\n" + markdownLogEnd
+			log, err := extractInventoryMarkdownLog([]byte(first + "\n" + final))
+			require.ErrorContains(t, err, "ambiguous")
+			assert.Nil(t, log)
 		})
 	}
 }

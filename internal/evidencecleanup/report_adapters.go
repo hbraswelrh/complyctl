@@ -189,50 +189,69 @@ func parseInventoryMarkdown(data []byte) (*parsedReport, error) {
 	return parseInventoryLog(log)
 }
 
-// markdownLogClosings indexes the last exact closing fence of each length in
-// one pass. Reusing this index avoids rescanning the report for each lookalike.
-func markdownLogClosings(data []byte) map[int]int {
+// hasEarlierMarkdownLog scans backwards so each opener uses the nearest
+// matching closer. Limit total decoding work even when candidate bodies overlap.
+func hasEarlierMarkdownLog(data []byte) bool {
 	closings := make(map[int]int)
-	for start := 0; start < len(data); {
-		rest := data[start:]
+	remaining := len(data)
+	for end := len(data); end > 0; {
+		start := bytes.LastIndexByte(data[:end-1], '\n') + 1
+		line := data[start:end]
 		fence := 0
-		for fence < len(rest) && rest[fence] == '`' {
+		for fence < len(line) && line[fence] == '`' {
 			fence++
 		}
-		if fence >= 3 && bytes.HasPrefix(rest[fence:], []byte(markdownLogSuffix)) {
-			closings[fence] = start
-		}
-		newline := bytes.IndexByte(rest, '\n')
-		if newline < 0 {
-			break
-		}
-		start += newline + 1
-	}
-	return closings
-}
-
-// hasCompleteMarkdownLog distinguishes an incomplete provider-authored opener
-// from a complete earlier section whose evidence membership cannot be ignored.
-func hasCompleteMarkdownLog(data []byte) bool {
-	closings := markdownLogClosings(data)
-	for end := len(data); end > 0; {
-		start, fence, ok := lastMarkdownLogStart(data[:end])
-		if !ok {
-			return false
-		}
-		bodyStart := start + len(markdownLogPrefix) + fence + len("yaml\n")
-		if closing, exists := closings[fence]; exists && closing > bodyStart {
-			return true
+		if fence >= 3 {
+			closing := closings[fence]
+			switch {
+			case bytes.HasPrefix(data[start+fence:], []byte(markdownLogSuffix)):
+				closings[fence] = start
+			case closing > end && bytes.Equal(line[fence:], []byte("yaml\n")) &&
+				bytes.HasSuffix(data[:start], []byte(markdownLogPrefix)):
+				remaining -= closing - end
+				if remaining < 0 || couldContainEvaluationLog(data[end:closing]) {
+					return true
+				}
+				// A completed quote owns its closer. An incomplete opener
+				// farther back must not borrow it.
+				delete(closings, fence)
+			}
 		}
 		end = start
 	}
 	return false
 }
 
+// couldContainEvaluationLog accepts a quote only if its decoded shape cannot
+// carry EvaluationLog membership. Malformed sections remain ambiguous.
+func couldContainEvaluationLog(data []byte) bool {
+	var value any
+	if err := decodeReport(data, &value); err != nil {
+		return true
+	}
+	fields, _ := value.(map[string]any)
+	for name, field := range fields {
+		switch {
+		case strings.EqualFold(name, "evaluations"):
+			return true
+		case strings.EqualFold(name, "metadata"):
+			metadata, _ := field.(map[string]any)
+			for key, value := range metadata {
+				artifact, _ := value.(string)
+				if strings.EqualFold(key, "type") &&
+					strings.EqualFold(artifact, gemara.EvaluationLogArtifact.String()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // extractInventoryMarkdownLog returns the raw EvaluationLog bytes embedded by
 // the Markdown writer. It anchors on the last writer-shaped log start and
-// requires the matching-length closing fence. Earlier complete sections refuse
-// membership, while incomplete delimiter lookalikes in findings remain allowed.
+// requires the matching-length closing fence. Earlier potential logs refuse
+// membership, while non-log examples and incomplete lookalikes remain allowed.
 func extractInventoryMarkdownLog(data []byte) ([]byte, error) {
 	idx, fence, ok := lastMarkdownLogStart(data)
 	if !ok {
@@ -241,7 +260,7 @@ func extractInventoryMarkdownLog(data []byte) ([]byte, error) {
 	if idx > 0 && bytes.HasSuffix(data[:idx], []byte(markdownLogPrefix)) {
 		return nil, fmt.Errorf("markdown lacks one unambiguous embedded EvaluationLog")
 	}
-	if hasCompleteMarkdownLog(data[:idx]) {
+	if hasEarlierMarkdownLog(data[:idx]) {
 		return nil, fmt.Errorf("markdown has ambiguous complete embedded EvaluationLogs")
 	}
 	body := data[idx+len(markdownLogPrefix)+fence+len("yaml\n"):]
