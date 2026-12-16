@@ -338,16 +338,14 @@ func TestMarkdown_EmbedEvaluationLog_BoundedRead(t *testing.T) {
 			md.SetEmbedEvaluationLog(input)
 
 			path, err := md.Write(outDir)
+			require.ErrorContains(t, err, "byte limit exceeded")
 			if extra > 0 {
-				require.ErrorContains(t, err, "byte limit exceeded")
-				assert.Empty(t, path)
-				assert.NoDirExists(t, outDir)
+				assert.ErrorContains(t, err, "failed to embed evaluation log")
 			} else {
-				require.NoError(t, err)
-				info, err := os.Stat(path)
-				require.NoError(t, err)
-				assert.Greater(t, info.Size(), size, "the entire input must be embedded")
+				assert.ErrorContains(t, err, "rendered Markdown report")
 			}
+			assert.Empty(t, path)
+			assert.NoDirExists(t, outDir)
 		})
 	}
 }

@@ -141,6 +141,10 @@ func (m *Markdown) Write(outDir string) (string, error) {
 	if err := m.writeEvaluationLog(&sb); err != nil {
 		return "", fmt.Errorf("failed to embed evaluation log: %w", err)
 	}
+	if sb.Len() > reportpublication.MaxReportBytes {
+		return "", fmt.Errorf("rendered Markdown report byte limit exceeded (%d bytes)",
+			reportpublication.MaxReportBytes)
+	}
 	filename := BuildReportFilename("report", m.policyID, m.evalLog.Target.Id, "md")
 	return writeMarkdownReport(outDir, filename, []byte(sb.String()))
 }

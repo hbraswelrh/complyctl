@@ -634,9 +634,9 @@ A fully parsed report within the supported bound follows normal cleanup
 eligibility; a separate blocker, such as missing evidence, retains its
 connected group. Markdown with multiple complete embedded EvaluationLogs
 refuses inventory because its membership is ambiguous. Incomplete
-delimiter lookalikes in findings remain supported. Markdown embedding
-also bounds its input read to 64 MiB; read/size failures use the existing
-secondary formatter warning path without writing partial Markdown.
+delimiter lookalikes in findings remain supported. Markdown bounds both
+the input read and the assembled report to 64 MiB. Read or size failures
+use the secondary formatter warning path without writing a Markdown report.
 
 If a report cannot be restored within the supported bounds, or the
 aggregate byte/entry limits are exceeded, there is no force override.
