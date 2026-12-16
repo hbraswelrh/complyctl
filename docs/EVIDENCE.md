@@ -632,9 +632,10 @@ do not delete evidence to bypass this refusal.
 Exceeding the former 8 MiB report limit alone does not require retention.
 A fully parsed report within the supported bound follows normal cleanup
 eligibility; a separate blocker, such as missing evidence, retains its
-connected group. Markdown with multiple complete embedded EvaluationLogs
-refuses inventory because its membership is ambiguous. Incomplete
-delimiter lookalikes in findings remain supported. Markdown bounds both
+connected group. Markdown with an earlier fenced section that may be an
+EvaluationLog refuses inventory because its membership is ambiguous.
+Fenced YAML examples without EvaluationLog membership fields and
+incomplete delimiter lookalikes remain supported. Markdown bounds both
 the input read and the assembled report to 64 MiB. Read or size failures
 use the secondary formatter warning path without writing a Markdown report.
 
